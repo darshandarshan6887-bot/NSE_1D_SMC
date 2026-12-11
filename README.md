@@ -63,6 +63,11 @@ tests/                               unit + pipeline + schedule + signal + valid
 * **Support / resistance levels:** found on 1H candles by `levels.py` during the hourly scan and shown on the stock page.
   Switch off with `LEVELS_ON` in `config.py`.
 * `stock/index.html` is the per-stock page (candle chart, signals, indicators, levels).
+* **A confirmed SMC + pattern setup stays listed only while it holds.** After a pattern is confirmed (a later candle closed
+  beyond it), the row is dropped as soon as the latest close falls back inside the pattern: below its high on the bull list,
+  above its low on the bear list. The Status column shows the level ("holds above ₹..."). `COMBO_HOLD` in
+  `main-dashboard/index.html` changes the level: `'trigger'` (default), `'close'` (the confirming candle's close, stricter)
+  or `'off'` (no check).
 
 Currency is shown in rupees. Prices come from Yahoo, so values can differ slightly from NSE's own.
 
@@ -158,6 +163,10 @@ symbol scanned OK. Stale records only warn.
 * `scanner_status` per record: `PENDING_SCAN`, `OK`, `STALE` (Yahoo failed, showing the last good scan),
   `ERROR`, `INSUFFICIENT_DATA` (fewer than `config.MIN_BARS` candles), `NO_PIVOTS`.
 * A failed Yahoo request never wipes good data; the record is kept and marked `STALE`.
+* **Yahoo hiccups.** A "401 Invalid Crumb" error starts a shared cooldown (`YF_COOLDOWN_SECONDS`, 20 s) that pauses every
+  worker, and the call is retried. The price refresh pauses `PRICE_BATCH_PAUSE` (3 s) between batches and makes one retry
+  pass (`PRICE_RETRY_PASSES`, after `PRICE_RETRY_WAIT` 30 s) for symbols that came back without a price. All can be set
+  through the `NSE_YF_COOLDOWN`, `NSE_PRICE_PAUSE` and `NSE_PRICE_RETRY_WAIT` environment variables.
 * Cap classification defaults to rank (top 100 large, next 150 mid, rest small); change `CAP_METHOD` in `config.py`.
 * `NSE_DASH_HOME` overrides where data and logs live (the tests use it to run against a throwaway folder).
 * Only one pipeline run at a time (`shared-data/.pipeline.lock`).

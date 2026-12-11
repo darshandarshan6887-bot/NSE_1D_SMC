@@ -236,6 +236,8 @@ const COMBO_ATR = 1;           // the pattern's extreme must be within this many
 const COMBO_TREND = 1;         // price must have travelled into the level: the 8 closes before the pattern average at least this many ATR beyond it
 const COMBO_RUN = 2;           // drop the setup once price has already run this many ATR away from the pattern (the turn is over, not coming)
 const COMBO_TOP_WIN = NSE_TF === '1h' ? 10 : 5;      // the Top 20 boards only look at patterns formed in the last 10 candles
+const COMBO_HOLD = 'trigger';  // a confirmed setup stays listed only while the latest close is still beyond its confirmation:
+                               // 'trigger' = the pattern's own high (low for the bear list), 'close' = the confirming candle's close, 'off' = no check
 /* side 'low': Strong/Weak Low + bullish pattern. side 'high': Strong/Weak High + bearish pattern. */
 function comboRows(side, filtered){
   const low = side === 'low', key = low ? 'bottom' : 'top', dir = low ? 'bull' : 'bear', f = state.f;
@@ -268,13 +270,15 @@ function comboRows(side, filtered){
       }
       if (failed) return;
       if (status !== 'confirmed') return;                                           // only turns that have already started: a later candle closed beyond the pattern
-      cands.push({g, status, confTime: confIdx >= 0 ? cs[confIdx][0] : null, confPrice: confIdx >= 0 ? cs[confIdx][4] : null, confSince: confIdx >= 0 ? n - 1 - confIdx : null, stop: g.stop != null ? g.stop : ext, dist: Math.abs(gap) / atr, above: low ? gap >= 0 : gap <= 0});
+      const hold = COMBO_HOLD === 'off' ? null : (COMBO_HOLD === 'close' && confIdx >= 0 ? cs[confIdx][4] : (low ? hi : lo));
+      if (hold != null && !(low ? cs[n - 1][4] >= hold : cs[n - 1][4] <= hold)) return;   // confirmed once, but the latest close has given it back
+      cands.push({g, status, hold, confTime: confIdx >= 0 ? cs[confIdx][0] : null, confPrice: confIdx >= 0 ? cs[confIdx][4] : null, confSince: confIdx >= 0 ? n - 1 - confIdx : null, stop: g.stop != null ? g.stop : ext, dist: Math.abs(gap) / atr, above: low ? gap >= 0 : gap <= 0});
     });
     if (!cands.length) return;
     cands.sort((x, y) => y.g.score - x.g.score || x.g.since - y.g.since);
     const c = cands[0];
     out.push({s, sig, level, time: m[key + '_signal_time'], since: lvSince, rank: low ? m.bullish_rank_score : m.bearish_rank_score,
-      best: c.g, n: cands.length, status: c.status, confTime: c.confTime, confPrice: c.confPrice, confSince: c.confSince, stop: c.stop, dist: c.dist, above: c.above, score: c.g.score});
+      best: c.g, n: cands.length, status: c.status, hold: c.hold, confTime: c.confTime, confPrice: c.confPrice, confSince: c.confSince, stop: c.stop, dist: c.dist, above: c.above, score: c.g.score});
   });
   return out;
 }
@@ -302,7 +306,7 @@ const comboCols = side => { const low = side === 'low', dir = low ? 'bull' : 'be
   {k:'sig', t: low ? 'Low signal' : 'High signal', get: r => r.sig, cell: r => sigPill(r.sig)},
   {k:'level', t: low ? 'Low level' : 'High level', num:true, get: r => r.level, cell: r => '₹' + money(r.level) + '<br><span class="muted small">' + (r.since != null && r.since >= 0 ? 'set ' + agoText(r.since) : '–') + '</span>'},
   {k:'pat', t:'Pattern', get: r => r.best.name, cell: r => patCell(r.best, r.n - 1)},
-  {k:'status', t:'Status', get: r => r.status, cell: r => r.status === 'confirmed' ? '<span class="pill ' + dir + '">Confirmed</span>' + (r.confTime ? '<br><span class="muted small" title="The candle that closed beyond the pattern and confirmed it">' + esc(fmtTime(r.confTime)) + ', ' + agoText(r.confSince) + '</span><br><span class="small" title="Closing price of the confirming candle">at ₹' + money(r.confPrice) + '</span>' : '') : '<span class="pill neutral" title="Pattern formed, no later candle has closed beyond it yet">Pending</span>'},
+  {k:'status', t:'Status', get: r => r.status, cell: r => r.status === 'confirmed' ? '<span class="pill ' + dir + '">Confirmed</span>' + (r.confTime ? '<br><span class="muted small" title="The candle that closed beyond the pattern and confirmed it">' + esc(fmtTime(r.confTime)) + ', ' + agoText(r.confSince) + '</span><br><span class="small" title="Closing price of the confirming candle">at ₹' + money(r.confPrice) + '</span>' : '') + (r.hold != null ? '<br><span class="muted small" title="The setup stays listed only while the latest close is still beyond this level">holds ' + (low ? 'above' : 'below') + ' ₹' + money(r.hold) + '</span>' : '') : '<span class="pill neutral" title="Pattern formed, no later candle has closed beyond it yet">Pending</span>'},
   {k:'stop', t:'Stop ref', num:true, get: r => r.stop, cell: r => '₹' + money(r.stop)},
   {k:'dist', t:'From level', num:true, get: r => r.dist, cell: r => r.dist.toFixed(2) + ' ATR<br><span class="muted small">' + (r.dist < 0.05 ? 'right at the ' : (r.above ? 'beyond the ' : 'inside the ')) + (low ? 'low' : 'high') + '</span>'},
   {k:'rank', t:'SMC rank', num:true, get: r => r.rank ?? -1, cell: r => '<b style="color:var(--' + (low ? 'bull' : 'bear') + ')">' + (r.rank != null ? Number(r.rank).toFixed(1) : '–') + '</b>'},
@@ -313,8 +317,8 @@ const TABLE_DEFS = {
   smcHigh: {title:'High signals (downward)', cls:'bear', sub:'', cols: () => smcCols('high'), rows: f => smcRows('high', f)},
   smcLow:  {title:'Low signals (upward)', cls:'bull', sub:'', cols: () => smcCols('low'), rows: f => smcRows('low', f)},
   patBull: {title:'Bullish pattern signals', cls:'bull', sub:'', tip: PAT_TIP, cols: () => patCols('bull'), rows: f => patRows('bull', f)},
-  comboLow: {title:'SMC + Pattern · Bull (upward)', cls:'bull', tie:(a, b) => b.score - a.score, sub:'', tip:"Strong/Weak Low + bullish reversal pattern (3 stars or more, Turtle Soup, Undercut & Rally) at the low, within 1 ATR, after a real decline into it, no new low since, price not more than 2 ATR away. Confirmed only: a later candle has closed beyond the pattern. Ranked by bullish SMC rank, ties by pattern score.", cols: () => comboCols('low'), rows: f => comboRows('low', f)},
-  comboHigh: {title:'SMC + Pattern · Bear (downward)', cls:'bear', tie:(a, b) => b.score - a.score, sub:'', tip:"Strong/Weak High + bearish reversal pattern (3 stars or more, Turtle Soup) at the high, within 1 ATR, after a real rise into it, no new high since, price not more than 2 ATR away. Confirmed only: a later candle has closed beyond the pattern. Ranked by bearish SMC rank, ties by pattern score.", cols: () => comboCols('high'), rows: f => comboRows('high', f)},
+  comboLow: {title:'SMC + Pattern · Bull (upward)', cls:'bull', tie:(a, b) => b.score - a.score, sub:'', tip:"Strong/Weak Low + bullish reversal pattern (3 stars or more, Turtle Soup, Undercut & Rally) at the low, within 1 ATR, after a real decline into it, no new low since, price not more than 2 ATR away. Confirmed only: a later candle has closed beyond the pattern, and the latest close must still be above the pattern's high (a setup that has fallen back inside it is dropped). Ranked by bullish SMC rank, ties by pattern score.", cols: () => comboCols('low'), rows: f => comboRows('low', f)},
+  comboHigh: {title:'SMC + Pattern · Bear (downward)', cls:'bear', tie:(a, b) => b.score - a.score, sub:'', tip:"Strong/Weak High + bearish reversal pattern (3 stars or more, Turtle Soup) at the high, within 1 ATR, after a real rise into it, no new high since, price not more than 2 ATR away. Confirmed only: a later candle has closed beyond the pattern, and the latest close must still be below the pattern's low (a setup that has bounced back inside it is dropped). Ranked by bearish SMC rank, ties by pattern score.", cols: () => comboCols('high'), rows: f => comboRows('high', f)},
   patBear: {title:'Bearish pattern signals', cls:'bear', sub:'', tip: PAT_TIP, cols: () => patCols('bear'), rows: f => patRows('bear', f)}
 };
 function tableShell(id, d, top){
