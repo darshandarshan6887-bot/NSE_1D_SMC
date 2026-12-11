@@ -6,5 +6,8 @@ import tempfile
 _TMP = tempfile.mkdtemp(prefix="nse_dash_test_")
 os.environ["NSE_DASH_HOME"] = _TMP
 os.environ["NSE_RETRY_BASE"] = "0"
+os.environ["NSE_YF_COOLDOWN"] = "0"
+os.environ["NSE_PRICE_PAUSE"] = "0"
+os.environ["NSE_PRICE_RETRY_WAIT"] = "0"
 os.environ.pop("NSE_PIPELINE_LOCKED", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

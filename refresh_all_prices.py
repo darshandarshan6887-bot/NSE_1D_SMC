@@ -64,7 +64,21 @@ def fetch_prices(tickers: List[str], download=_download) -> Dict[str, Optional[f
     return out
 
 
-def main(argv=None, download=_download) -> int:
+def _fetch_in_batches(items: List[Tuple[str, str]], batch: int, download, sleep, label: str = "") -> Dict[str, Optional[float]]:
+    """{symbol: price or None} for (symbol, ticker) pairs, pausing between batches so Yahoo does not rate-limit."""
+    prices: Dict[str, Optional[float]] = {}
+    for i in range(0, len(items), batch):
+        if i and config.PRICE_BATCH_PAUSE > 0:
+            sleep(config.PRICE_BATCH_PAUSE)
+        chunk = items[i:i + batch]
+        got = fetch_prices([t for _, t in chunk], download)
+        for sym, t in chunk:
+            prices[sym] = got.get(t)
+        log.info(f"  {label}{min(i + batch, len(items))}/{len(items)}")
+    return prices
+
+
+def main(argv=None, download=_download, sleep=time.sleep) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--batch", type=int, default=config.PRICE_BATCH_SIZE)
@@ -81,14 +95,19 @@ def main(argv=None, download=_download) -> int:
             if args.limit:
                 items = items[:args.limit]
             log.info(f"Refreshing prices for {len(items)} symbols in batches of {args.batch}")
-            prices: Dict[str, Optional[float]] = {}
             t0 = time.time()
-            for i in range(0, len(items), args.batch):
-                chunk = items[i:i + args.batch]
-                got = fetch_prices([t for _, t in chunk], download)
-                for sym, t in chunk:
-                    prices[sym] = got.get(t)
-                log.info(f"  {min(i + args.batch, len(items))}/{len(items)}")
+            prices = _fetch_in_batches(items, args.batch, download, sleep)
+            # Yahoo rate-limits quietly: a throttled batch comes back empty instead of raising. Give those another go.
+            for n in range(1, config.PRICE_RETRY_PASSES + 1):
+                missing = [(sym, t) for sym, t in items if prices.get(sym) is None]
+                if not missing:
+                    break
+                log.info(f"  retry pass {n}: {len(missing)} symbols without a price, waiting {config.PRICE_RETRY_WAIT:.0f}s")
+                if config.PRICE_RETRY_WAIT > 0:
+                    sleep(config.PRICE_RETRY_WAIT)
+                prices.update({s: p for s, p in
+                               _fetch_in_batches(missing, config.PRICE_RETRY_BATCH, download, sleep, "retry ").items()
+                               if p is not None})
 
             stamp = fmt_ts()
 

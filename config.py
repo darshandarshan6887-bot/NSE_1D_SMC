@@ -103,6 +103,11 @@ REQUEST_TIMEOUT = 20
 MAX_RETRIES = 3
 RETRY_BASE = float(os.environ.get("NSE_RETRY_BASE", 2.0))  # seconds; exponential backoff base
 PRICE_BATCH_SIZE = 100
+PRICE_BATCH_PAUSE = float(os.environ.get("NSE_PRICE_PAUSE", 3.0))       # seconds between price batches (Yahoo rate limit)
+PRICE_RETRY_PASSES = 1                                                    # extra passes over symbols that got no price
+PRICE_RETRY_WAIT = float(os.environ.get("NSE_PRICE_RETRY_WAIT", 30.0))  # seconds to wait before a retry pass
+PRICE_RETRY_BATCH = 50                                                    # smaller batches in the retry pass
+YF_COOLDOWN_SECONDS = float(os.environ.get("NSE_YF_COOLDOWN", 20.0))    # every worker pauses this long after a crumb error
 CHECKPOINT_EVERY = 400  # save partial scan results every N symbols
 
 # ---- Cap classification ------------------------------------------------------
