@@ -179,6 +179,10 @@ symbol scanned OK. Stale records only warn.
   data snapshot. This needs the `main` branch to have **no branch protection** (a protected branch refuses the
   force-push). GitHub frees the storage of the dropped commits with a delay, so the repository size shown in
   Settings can lag. The per-stock detail files (instead of one giant `stocks.json`) keep each commit small.
+  The trim rebuilds each kept commit from the files it saved (it does not replay changes with `git rebase`, which
+  failed with a merge conflict on 11 Dec 2026 once the history contained a merge), checks that the result has
+  exactly the same files as the current tip before pushing, and is marked `continue-on-error` so a problem while
+  trimming can never stop the site from being published.
 * **GitHub's runners and Yahoo.** Yahoo rate-limits shared cloud IPs more than home connections. The scan retries
   and never wipes good data, but if many rows turn `STALE`, lower the worker count (`--workers`).
 * **Daily gap patterns.** Patterns the Handbook describes with a gap use the same relaxed rule on 1D as on 1H
