@@ -42,6 +42,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref_name }}   # newest commit of the branch NOW, not the commit from when this run was queued
           fetch-depth: 0          # full history is needed so the trim step can count commits
 
       - name: Set up Python
@@ -91,7 +92,7 @@ jobs:
           fi
           git commit -m "Automated scan: $(date -u '+%Y-%m-%d %H:%M UTC')"
           for attempt in 1 2 3; do
-            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            git pull --rebase --autostash -X theirs origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
             echo "push attempt $attempt failed, retrying..."
             sleep 5
           done
