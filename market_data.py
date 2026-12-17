@@ -22,7 +22,8 @@ from typing import Optional, Tuple
 import pandas as pd
 
 import config
-from common import IST, is_rate_limit, now_ist, retry, yahoo_candidates  # noqa: F401 (IST/is_rate_limit kept for importers)
+from common import (IST, is_rate_limit, is_retryable_yf_error, now_ist, retry, yahoo_candidates,  # noqa: F401
+                    yf_cooldown_trigger, yf_cooldown_wait)
 
 _OHLC = ["Open", "High", "Low", "Close"]
 IST_OFFSET = timedelta(hours=5, minutes=30)  # India has no daylight saving
@@ -125,7 +126,13 @@ def fetch_one(ticker: str, interval: str, lookback_days: int, history_fn=None,
     start = (now_ist() - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
 
     def call():
-        return history_fn(ticker, interval, start)
+        yf_cooldown_wait()  # all workers pause after a rate limit
+        try:
+            return history_fn(ticker, interval, start)
+        except Exception as e:
+            if is_retryable_yf_error(e):
+                yf_cooldown_trigger()
+            raise
 
     try:
         raw = retry(call, tries=config.MAX_RETRIES, base=config.RETRY_BASE,

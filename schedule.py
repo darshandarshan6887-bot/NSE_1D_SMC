@@ -83,6 +83,17 @@ def last_ready(tf: str, now: Optional[datetime] = None, holidays: Optional[Itera
     return now - timedelta(days=30)  # unreachable in practice (15 days without a trading day)
 
 
+def candle_arrived(last_bar_end: datetime, tf: str, now: datetime,
+                   holidays: Optional[Iterable[date]] = None) -> bool:
+    """False while the newest expected candle is missing, so the symbol stays due and is tried again.
+
+    Gives up after config.MISSING_BAR_RETRY_HOURS (unlisted holiday, or a stock that did not trade).
+    """
+    ready = last_ready(tf, now, holidays)
+    expected = ready - timedelta(minutes=config.SCAN_DELAY_MIN) if tf == "1h" else ready
+    return last_bar_end >= expected or now - ready >= timedelta(hours=config.MISSING_BAR_RETRY_HOURS)
+
+
 def is_due(last_scan: Optional[datetime], tf: str, now: Optional[datetime] = None,
            holidays: Optional[Iterable[date]] = None) -> bool:
     """True when the last scan happened before the newest candle became available."""

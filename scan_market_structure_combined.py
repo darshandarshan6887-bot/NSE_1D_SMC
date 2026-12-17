@@ -35,7 +35,7 @@ import market_data
 import schedule
 import signals as sg
 import smc_engine as eng
-from common import (LockBusy, by_symbol, fmt_ts, get_logger, is_market_open, load_stocks, modify_stocks,
+from common import (IST, LockBusy, by_symbol, fmt_ts, get_logger, is_market_open, load_stocks, modify_stocks,
                     norm_symbol, now_ist, parse_ts, pipeline_lock)
 
 log = get_logger("scan")
@@ -139,6 +139,8 @@ def scan_symbol(stock: Dict[str, Any], tfs: List[str], history_fn=None, now_utc=
             kw["history_fn"] = history_fn
         if now_utc is not None:
             kw["now_utc"] = now_utc
+        # The time THIS download started. Stamping the later save time marked unseen candles as scanned.
+        at = now_utc.astimezone(IST) if now_utc is not None else now_ist()
         r = market_data.fetch_history(sym, group, cfg["interval"], cfg["lookback"], **kw)
         if r.status == "ERROR":
             out[tf] = {"status": "ERROR", "error": r.error, "fields": None}
@@ -153,6 +155,9 @@ def scan_symbol(stock: Dict[str, Any], tfs: List[str], history_fn=None, now_utc=
             out[tf] = {"status": "ERROR", "error": f"{type(e).__name__}: {e}", "fields": None}
             continue
         res: Dict[str, Any] = {"status": fields[f"scanner_status{cfg['suffix']}"], "error": "", "fields": fields}
+        end = market_data.bar_end(r.df["Date"].iloc[-1], cfg["interval"]).to_pydatetime().replace(tzinfo=IST)
+        res["stamp"] = fmt_ts(at)
+        res["complete"] = schedule.candle_arrived(end, tf, at, schedule.load_holidays())
         s = cfg["suffix"]
         if not with_signals or skip_signals:
             res["summary"] = empty_signal_fields(s, "SKIPPED")
@@ -192,7 +197,9 @@ def apply_result(stock: Dict[str, Any], tf: str, res: Dict[str, Any], stamp: str
         if f"signal_error{s}" not in summary:
             stock.pop(f"signal_error{s}", None)
     stock.pop(f"scan_error{s}", None)
-    stock[cfg["stamp"]] = stamp
+    stamp = res.get("stamp", stamp)
+    if res.get("complete", True):  # otherwise the symbol stays due and the next run tries again
+        stock[cfg["stamp"]] = stamp
     stock[f"last_updated{s}"] = stamp
     return stock[f"scanner_status{s}"]
 
@@ -253,6 +260,22 @@ def run_scan(targets: List[Dict[str, Any]], tfs_for: Callable[[Dict[str, Any]], 
                 log.info(f"  {done}/{len(futs)} symbols ({time.time() - t0:.0f}s)")
             if len(results) - saved_upto >= config.CHECKPOINT_EVERY:
                 flush()
+
+        # One slower second pass for downloads that failed.
+        failed = {sym: [tf for tf, res in per_tf.items() if res["status"] == "ERROR"]
+                  for sym, per_tf in results.items()}
+        failed = {sym: tfs for sym, tfs in failed.items() if tfs}
+        if failed:
+            retry_syms = list(failed)[:config.SCAN_RETRY_MAX]
+            log.info(f"  retrying {len(retry_syms)} of {len(failed)} failed symbols")
+            time.sleep(config.SCAN_RETRY_WAIT)
+            by_sym = {norm_symbol(s.get("symbol")): s for s in targets}
+            for sym in retry_syms:
+                again = scan_symbol(by_sym[sym], failed[sym], history_fn, now_utc, with_signals)
+                for tf, res in again.items():
+                    counts[f"{tf}:ERROR"] -= 1
+                    counts[f"{tf}:{res['status']}"] = counts.get(f"{tf}:{res['status']}", 0) + 1
+                    results[sym][tf] = res
     except KeyboardInterrupt:
         log.warning("Interrupted - saving what has been scanned so far ...")
         pool.shutdown(wait=False, cancel_futures=True)

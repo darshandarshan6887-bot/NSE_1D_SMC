@@ -18,8 +18,8 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: "Pipeline steps, space separated (universe scan prices enrich board validate)"
-        default: "scan prices enrich board"
+        description: "Pipeline steps (universe scan prices enrich board validate). Empty = choose by time of day"
+        default: ""
       force:
         description: "Rescan every symbol now, ignoring the schedule"
         type: boolean
@@ -64,10 +64,11 @@ jobs:
         run: |
           STEPS="${{ github.event.inputs.steps }}"
           if [ -z "$STEPS" ]; then
-            if [ "${{ github.event.schedule }}" = "20 10 * * 1-5" ]; then
-              STEPS="scan prices enrich board"     # the daily run
+            NOW=$(TZ=Asia/Kolkata date +%H%M)      # by the real time, so late runs still do the right work
+            if [[ "$NOW" > "1544" || "$NOW" < "0915" ]]; then
+              STEPS="scan prices enrich board"     # after the close: the daily run
             else
-              STEPS="scan board"                   # the seven hourly runs
+              STEPS="scan board"                   # during the session: hourly
             fi
           fi
           FORCE=""
@@ -150,20 +151,14 @@ jobs:
 
   # Publishes the website from the newest commit. Pushes made by the bot do not start other workflows, so this
   # workflow publishes the site itself (needs Settings -> Pages -> Source = "GitHub Actions").
-  deploy:
+  # Upload and deploy are separate jobs: deploying straight after the upload sometimes could not find the files.
+  package:
     needs: scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -177,5 +172,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
