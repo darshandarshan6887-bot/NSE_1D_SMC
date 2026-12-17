@@ -61,5 +61,6 @@ def env(tmp_path, monkeypatch):
               {"symbol": "M&M", "instrument_group": "EQ"}, {"symbol": "GOVBOND", "instrument_group": "DEBT"}]
     (data / "stocks.json").write_text(json.dumps(stocks), encoding="utf-8")
     monkeypatch.setattr(market_data, "_history", fake_history)
+    monkeypatch.setattr(config, "MISSING_BAR_RETRY_HOURS", 0)  # fake candles do not follow the clock
     monkeypatch.setattr(market_data.time, "sleep", lambda s: None)
     return data

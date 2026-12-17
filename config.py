@@ -109,6 +109,9 @@ PRICE_RETRY_WAIT = float(os.environ.get("NSE_PRICE_RETRY_WAIT", 30.0))  # second
 PRICE_RETRY_BATCH = 50                                                    # smaller batches in the retry pass
 YF_COOLDOWN_SECONDS = float(os.environ.get("NSE_YF_COOLDOWN", 20.0))    # every worker pauses this long after a crumb error
 CHECKPOINT_EVERY = 400  # save partial scan results every N symbols
+MISSING_BAR_RETRY_HOURS = 24  # keep rescanning a symbol this long while its newest candle has not arrived
+SCAN_RETRY_WAIT = float(os.environ.get("NSE_SCAN_RETRY_WAIT", 60.0))  # pause before retrying failed downloads
+SCAN_RETRY_MAX = 800  # most symbols to retry at the end of one run
 
 # ---- Cap classification ------------------------------------------------------
 CAP_METHOD = "rank"  # "rank" (SEBI/AMFI: top100 large, next150 mid, rest small) or "threshold"
