@@ -1,5 +1,6 @@
 import json
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -77,6 +78,9 @@ class Freshness(unittest.TestCase):
 
 class Scanner(unittest.TestCase):
     def setUp(self):
+        patch = unittest.mock.patch.object(config, "MISSING_BAR_RETRY_HOURS", 0)  # fake candles do not follow the clock
+        patch.start()
+        self.addCleanup(patch.stop)
         self.syms = ["OKONE", "OKTWO", "SHORT", "GONE"]
         helpers.seed_file(self.syms)
 
